@@ -73,9 +73,25 @@ All changes will be applied to `'channels'` array in `config/logging.php`.
         ],
         'level' => 'debug',
         'bubble' => false',
+        'message_prefix' => env('LOG_TELEGRAM_MESSAGE_PREFIX'),
+        'async' => env('LOG_TELEGRAM_ASYNC', false),
+        'async_queue' => env('LOG_TELEGRAM_ASYNC_QUEUE'),
+        'timeout' => 60,
     ]
 
-Rendered logs and exceptions are sent as documents to provided `chat_id`
+Rendered logs and exceptions are sent as zipped HTML documents to provided `chat_id`.
+If the document cannot be sent, only the text of the log message is sent.
+
+Option `message_prefix` adds `[{message_prefix}] ` to the beginning of each message.
+
+Option `timeout` limits duration of a single request to Telegram API (seconds).
+
+**Async settings:**
+- `'async' => false` (default) - message is sent immediately and blocks current process until it is done;
+- `'async' => 'queue'` - message is sent by an encrypted queued job. Requires a queue worker to be running.
+  Use `async_queue` to pick the queue (`null` uses the default queue). Worker timeout and `retry_after` option
+  of queue connection must be greater than `timeout * 2 + 30` seconds. If the job cannot be queued,
+  only the text of the log message is sent immediately.
 
 **Proxy settings:**
 - `proxy.type` can be: `http`, `socks4`, `socks5`, `nginx`

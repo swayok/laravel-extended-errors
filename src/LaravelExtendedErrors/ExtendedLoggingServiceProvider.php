@@ -39,6 +39,14 @@ class ExtendedLoggingServiceProvider extends ServiceProvider {
                 'driver' => 'telegram',
                 'token' => env('LOG_TELEGRAM_API_KEY'),
                 'chat_id' => env('LOG_TELEGRAM_CHAT_ID'),
+                // optional: adds "[$message_prefix] " to the beginning of messages
+                'message_prefix' => env('LOG_TELEGRAM_MESSAGE_PREFIX'),
+                // false (default, synchronous) | 'queue'
+                'async' => env('LOG_TELEGRAM_ASYNC', false),
+                // queue name used when 'async' => 'queue'; null uses the default queue
+                'async_queue' => env('LOG_TELEGRAM_ASYNC_QUEUE'),
+                // timeout for a single request to Telegram API (seconds)
+                'timeout' => 60,
                 'level' => 'debug',
                 'bubble' => false',
             ],
@@ -82,7 +90,11 @@ class ExtendedLoggingServiceProvider extends ServiceProvider {
                 Arr::get($config, 'token'),
                 Arr::get($config, 'chat_id'),
                 Arr::get($config, 'bubble', false),
-                Arr::get($config, 'proxy')
+                Arr::get($config, 'proxy'),
+                Arr::get($config, 'message_prefix'),
+                Arr::get($config, 'async', false),
+                Arr::get($config, 'async_queue'),
+                Arr::get($config, 'timeout', 60)
             );
             $handler->setFormatter(new EmailFormatter());
             return new Logger($this->parseChannel($config), [$handler]);
