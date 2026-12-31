@@ -14,7 +14,7 @@ class LogEmailRenderer extends LogHtmlRenderer
         if (empty($context)) {
             return '';
         }
-        $subject = Arr::get($context, 'subject', '');
+        $subject = $this->escapeHtml((string)Arr::get($context, 'subject', ''));
         $headers = htmlentities(Arr::get($context, 'headers', ''));
         $content = <<<HTML
             <div class="request-info">

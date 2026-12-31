@@ -6,6 +6,7 @@ namespace LaravelExtendedErrors\Renderer;
 
 use Illuminate\Support\Arr;
 use LaravelExtendedErrors\ExtendedLogManager;
+use LaravelExtendedErrors\Utils\SecretsCleaner;
 use Monolog\Level;
 use Monolog\LogRecord;
 
@@ -48,7 +49,7 @@ class LogHtmlRenderer
     <head>
         <meta charset="{$this->charset}" />
         <meta name="robots" content="noindex,nofollow" />
-        <title>{$this->getPageTitle()}</title>
+        <title>{$this->escapeHtml($this->getPageTitle())}</title>
         {$this->getStylesheet()}
     </head>
     <body style="padding: 20px 30px 20px 30px; margin: 0; background-color: {$this->colors['page_bg']};">
@@ -77,8 +78,8 @@ HTML;
                 {$this->getLogLevelTitle()}
                 <span style="font-size: 13px; color: {$this->colors['muted']}">{$date}</span>
             </h1>
-            <h2>{$this->getMessage()}</h2>
-            <h3>Channel: {$this->getChannel()}</h3>
+            <h2>{$this->escapeHtml($this->getMessage())}</h2>
+            <h3>Channel: {$this->escapeHtml($this->getChannel())}</h3>
             {$this->renderContext()}
         </div>
 HTML;
@@ -106,7 +107,11 @@ HTML;
 
     protected function renderContext(): string
     {
-        $context = $this->getContextForRenderer();
+        try {
+            $context = SecretsCleaner::cleanArray($this->getContextForRenderer());
+        } catch (\Throwable $exception) {
+            return $this->renderMissingData('The context of the message is missing', $exception);
+        }
         if (empty($context)) {
             return '';
         }
@@ -119,23 +124,44 @@ HTML;
                 <div style="font-size: 14px !important">
 HTML;
         foreach ($context as $label => $data) {
-            $content .= '<h2 style="margin: 20px 0 20px 0; font-weight: bold; font-size: 18px;">' . $label . '</h2>';
-            if (!is_array($data)) {
-                $data = [$data];
-            }
-            foreach ($data as $key => $value) {
-                if (!is_array($value)) {
-                    $data[$key] = htmlentities((string)$value);
-                }
-            }
-            /** @noinspection JsonEncodingApiUsageInspection */
-            $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-            $content .= <<<EOF
-                    <pre style="border: 1px solid {$this->colors['json_block_border']}; background: {$this->colors['json_block_bg']};
-                    padding: 10px; font-size: 14px !important; word-break: break-all; white-space: pre-wrap;">$json</pre>
-EOF;
+            $content .= $this->renderData((string)$label, is_array($data) ? $data : [$data]);
         }
         return $content . "\n               </div>\n            </div>";
+    }
+
+    /**
+     * Heading and data as escaped JSON. Hide the secrets before.
+     */
+    protected function renderData(string $label, array $data): string
+    {
+        return '<h2 style="margin: 20px 0 20px 0; font-weight: bold; font-size: 18px;">' . $this->escapeHtml($label) . '</h2>'
+            . $this->renderJson($data);
+    }
+
+    protected function renderJson(array $data): string
+    {
+        /** @noinspection JsonEncodingApiUsageInspection */
+        $json = json_encode(
+            $data,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR
+        );
+        return <<<HTML
+                <pre style="border: 1px solid {$this->colors['json_block_border']}; background: {$this->colors['json_block_bg']};
+                padding: 10px; font-size: 14px !important; word-break: break-all; white-space: pre-wrap;">{$this->escapeHtml((string)$json)}</pre>
+HTML;
+    }
+
+    /**
+     * Said instead of data that could not be read. The message of the error may quote the data, so only its class is shown.
+     */
+    protected function renderMissingData(string $text, \Throwable $exception): string
+    {
+        return '<hr><p style="font-size: 14px;"><b>' . $this->escapeHtml($text . ': ' . get_class($exception)) . '</b></p>';
+    }
+
+    protected function escapeHtml(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, $this->charset);
     }
 
     protected function getContextForRenderer(): array

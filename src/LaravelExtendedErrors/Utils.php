@@ -7,16 +7,20 @@ namespace LaravelExtendedErrors;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Request;
+use LaravelExtendedErrors\Utils\SecretsCleaner;
 
 class Utils
 {
+    /**
+     * Data of the current request without secrets, see SecretsCleaner.
+     */
     public static function getMoreInformationAboutRequest(): array
     {
         $ret = [
-            '$_GET' => static::cleanPasswordsInArray($_GET),
-            '$_POST' => static::cleanPasswordsInArray($_POST),
-            '$_FILES' => static::cleanPasswordsInArray($_FILES),
-            '$_COOKIE' => static::cleanPasswordsInArray(static::getCookies()),
+            '$_GET' => SecretsCleaner::cleanArray($_GET),
+            '$_POST' => SecretsCleaner::cleanArray($_POST),
+            '$_FILES' => SecretsCleaner::cleanArray($_FILES),
+            '$_COOKIE' => SecretsCleaner::cleanCookies(static::getCookies()),
             '$_SERVER' => array_intersect_key(
                 $_SERVER, array_flip([
                     'HTTP_ACCEPT_LANGUAGE',
@@ -41,10 +45,19 @@ class Utils
         ];
         if (empty($_POST) && isset($_SERVER['REQUEST_METHOD']) && in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'])) {
             // json-encoded or PUT/DELETE
-            $ret['$_POST'] = static::cleanPasswordsInArray(Request::input());
+            $ret['$_POST'] = SecretsCleaner::cleanArray(Request::input());
+        }
+        if (!empty($_SERVER['REQUEST_METHOD'])) {
+            // In a web request PHP puts the query string here.
+            unset($ret['$_SERVER']['argv'], $ret['$_SERVER']['argc']);
+        }
+        foreach (['REQUEST_URI', 'HTTP_REFERER'] as $name) {
+            if (!empty($ret['$_SERVER'][$name])) {
+                $ret['$_SERVER'][$name] = SecretsCleaner::cleanUrl((string)$ret['$_SERVER'][$name]);
+            }
         }
         if (!empty($ret['$_SERVER']['QUERY_STRING'])) {
-            $ret['$_SERVER']['QUERY_STRING'] = static::cleanPasswordsInUrlQuery($ret['$_SERVER']['QUERY_STRING']);
+            $ret['$_SERVER']['QUERY_STRING'] = SecretsCleaner::cleanQuery((string)$ret['$_SERVER']['QUERY_STRING']);
         }
         return $ret;
     }
@@ -57,21 +70,25 @@ class Utils
         ];
     }
 
+    /**
+     * Hides all secrets, not only passwords.
+     */
     public static function cleanPasswordsInArray(array $data): array
     {
-        foreach ($data as $key => &$value) {
-            if (preg_match('(pass(word)?)', $key)) {
-                $value = '*****';
-            }
-        }
-        return $data;
+        return SecretsCleaner::cleanArray($data);
     }
 
+    /**
+     * Hides all secrets, not only passwords.
+     */
     public static function cleanPasswordsInUrlQuery(string $queryString): string
     {
-        return preg_replace('%(pass(?:word)?[^=]*?=)[^&^"]*(&|$|")%im', '$1*****$2', $queryString);
+        return SecretsCleaner::cleanQuery($queryString);
     }
 
+    /**
+     * Decrypted cookies: hide their values before you show them.
+     */
     public static function getCookies(): array
     {
         try {

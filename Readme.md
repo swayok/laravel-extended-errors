@@ -172,6 +172,24 @@ Note that there is `'extra'` key used to send report to Sentry.
 This one stores all data from current request just like exception logs generated
 by HTML Renderer. This provides better understanding of what happened.
 
+#### Secrets in reports
+Reports never show secrets of the request and of the log context. These are replaced with `******`:
+- values of all cookies (their names stay);
+- values of fields named like a password, secret, token, key, sign-in code, credential or signature 
+(at any depth, letter case does not matter);
+- URL parameters with the same names in `REQUEST_URI`, `QUERY_STRING`, `HTTP_REFERER` and in other data that is a URL.
+
+Trace shows only types of arguments passed to functions. 
+Data is displayed as text: HTML tags in it are escaped.
+
+If the data cannot be read then a report is rendered without it and says so.
+
+**Warning**: messages of exceptions are displayed as is. For example `QueryException` contains 
+SQL query with values.
+
+`\LaravelExtendedErrors\Utils::getMoreInformationAboutRequest()` hides secrets too. 
+To hide them in your own data use `\LaravelExtendedErrors\Utils\SecretsCleaner::cleanArray($data)`.
+
 #### Whoops exception page replacement
 To replace HTML exception pages rendered by built-in Laravel's Whoops handler with 
 exception page rendered by this package you need to add `'replace_whoops' => true,` to `config/logging.php`

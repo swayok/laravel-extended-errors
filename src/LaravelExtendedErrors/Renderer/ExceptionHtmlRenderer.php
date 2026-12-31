@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace LaravelExtendedErrors\Renderer;
 
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Request;
 use LaravelExtendedErrors\Utils;
+use LaravelExtendedErrors\Utils\SecretsCleaner;
 use Monolog\LogRecord;
 use Symfony\Component\ErrorHandler\Exception\FlattenException;
 
@@ -75,39 +77,37 @@ HTML;
         if (!$this->addRequestInfo || empty($_SERVER['REQUEST_METHOD'])) {
             return '';
         }
-        $request = request();
         try {
-            $url = !empty($_SERVER['REQUEST_URI']) ? $request->url() : 'Probably console command';
-        } catch (\UnexpectedValueException $exc) {
-            $url = 'Error: ' . $exc->getMessage();
-        }
-        $content = <<<HTML
+            $request = request();
+            $url = !empty($_SERVER['REQUEST_URI']) ? $this->getRequestUrl($request) : 'Probably console command';
+            $title = $this->escapeHtml("({$request->getRealMethod()} -> {$request->getMethod()}) $url");
+            $content = <<<HTML
             <div class="request-info">
                 <hr>
                 <h2 style="margin: 20px 0 20px 0; text-align: center; font-weight: bold; font-size: 18px;">
                     <b>Request Information</b><br>
                 </h2>
-                <h2 style="font-size: 18px;">({$request->getRealMethod()} -> {$request->getMethod()}) $url</h2>
+                <h2 style="font-size: 18px;">$title</h2>
                 <br>
                 <div style="font-size: 14px !important">
 
 HTML;
-        foreach (Utils::getMoreInformationAboutRequest() as $label => $data) {
-            $content .= '<h2 style="margin: 20px 0 20px 0; font-weight: bold; font-size: 18px;">' . $label . '</h2>';
-            foreach ($data as $key => $value) {
-                if (!is_array($value)) {
-                    $data[$key] = htmlentities((string)$value);
-                }
+            foreach (Utils::getMoreInformationAboutRequest() as $label => $data) {
+                $content .= $this->renderData($label, $data);
             }
-            /** @noinspection JsonEncodingApiUsageInspection */
-            $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-            $content .= <<<HTML
-                <pre style="border: 1px solid {$this->colors['json_block_border']}; background: {$this->colors['json_block_bg']};
-                padding: 10px; font-size: 14px !important; word-break: break-all; white-space: pre-wrap;">$json</pre>
-HTML;
+            return $content . '</div></div>';
+        } catch (\Throwable $exception) {
+            return $this->renderMissingData('The data of the request is missing', $exception);
         }
+    }
 
-        return $content . '</div></div>';
+    protected function getRequestUrl(HttpRequest $request): string
+    {
+        try {
+            return $request->url();
+        } catch (\UnexpectedValueException $exception) {
+            return 'Error: ' . $exception->getMessage();
+        }
     }
 
     protected function renderUserInfo(): string
@@ -129,22 +129,10 @@ HTML;
             if (!$userInfo) {
                 $content .= '<b>Not authenticated</b>';
             } else {
-                foreach ($userInfo as &$value) {
-                    if (!is_array($value)) {
-                        $value = htmlentities((string)$value);
-                    }
-                }
-                unset($value);
-                /** @noinspection JsonEncodingApiUsageInspection */
-                $json = json_encode($userInfo, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-                $content .= <<<HTML
-                <pre style="border: 1px solid {$this->colors['json_block_border']}; background: {$this->colors['json_block_bg']};
-                padding: 10px; font-size: 14px !important; word-break: break-all; white-space: pre-wrap;">$json</pre>
-HTML;
+                $content .= $this->renderJson(SecretsCleaner::cleanArray($userInfo));
             }
         } catch (\Throwable $exception) {
-            $content .= '<b>Exception: ' . $exception->getMessage() . '</b>';
-            $content .= '<pre style="word-break: break-all; white-space: pre-wrap;">' . $exception->getTraceAsString() . '</pre>';
+            $content .= $this->renderMissingData('The data of the user is missing', $exception);
         }
 
         return $content . '</div></div>';
@@ -217,11 +205,6 @@ HTML;
 HTML;
     }
 
-    protected function escapeHtml($str): string
-    {
-        return htmlspecialchars($str, ENT_QUOTES | (PHP_VERSION_ID >= 50400 ? ENT_SUBSTITUTE : 0), $this->charset);
-    }
-
     protected function formatClass($class): string
     {
         return sprintf('<span style="color: ' . $this->colors['class'] . '">%s</span>', $class);
@@ -246,29 +229,25 @@ HTML;
     }
 
     /**
-     * Formats an array as a string.
+     * Types of the arguments: their values may be secrets.
      */
     protected function formatArgs(array $args): string
     {
         $result = [];
-        foreach ($args as $key => $item) {
-            if ('object' === $item[0]) {
-                $formattedValue = sprintf('<span style="border-bottom: 1px dotted ' . $this->colors['object'] . ';">%s</span>', $this->formatClass($item[1]));
-            } elseif ('array' === $item[0]) {
-                $formattedValue = sprintf('<span>array</span>( %s )', is_array($item[1]) ? $this->formatArgs($item[1]) : $item[1]);
-            } elseif ('string' === $item[0]) {
-                $formattedValue = sprintf("<span style=\"color: {$this->colors['string']};\">'%s'</span>", $this->escapeHtml($item[1]));
-            } elseif ('null' === $item[0]) {
-                $formattedValue = '<span style="color: ' . $this->colors['null'] . ';">null</span>';
-            } elseif ('boolean' === $item[0]) {
-                $formattedValue = '<span style="color: ' . $this->colors['boolean'] . ';">' . strtolower(var_export($item[1], true)) . '</span>';
-            } elseif ('resource' === $item[0]) {
-                $formattedValue = '<span style="color: ' . $this->colors['resource'] . ';">resource</span>';
-            } else {
-                $formattedValue = str_replace("\n", '', var_export($this->escapeHtml((string)$item[1]), true));
-            }
-
-            $result[] = is_int($key) ? $formattedValue : sprintf("'%s' => %s", $key, $formattedValue);
+        foreach ($args as $item) {
+            $result[] = match ($item[0]) {
+                'object' => sprintf(
+                    '<span style="border-bottom: 1px dotted %s;">%s</span>',
+                    $this->colors['object'],
+                    $this->formatClass($this->escapeHtml((string)$item[1]))
+                ),
+                'array' => sprintf('<span>array(%s)</span>', is_array($item[1]) ? count($item[1]) : '...'),
+                default => sprintf(
+                    '<span style="color: %s;">%s</span>',
+                    $this->colors[$item[0]] ?? $this->colors['muted'],
+                    $this->escapeHtml((string)$item[0])
+                ),
+            };
         }
 
         return implode(', ', $result);
