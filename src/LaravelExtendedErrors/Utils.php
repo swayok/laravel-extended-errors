@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LaravelExtendedErrors;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Request;
 use LaravelExtendedErrors\Utils\SecretsCleaner;
@@ -51,15 +52,27 @@ class Utils
             // In a web request PHP puts the query string here.
             unset($ret['$_SERVER']['argv'], $ret['$_SERVER']['argc']);
         }
-        foreach (['REQUEST_URI', 'HTTP_REFERER'] as $name) {
+        foreach (['REQUEST_URI', 'DOCUMENT_URI', 'QUERY_STRING', 'HTTP_REFERER'] as $name) {
             if (!empty($ret['$_SERVER'][$name])) {
-                $ret['$_SERVER'][$name] = SecretsCleaner::cleanUrl((string)$ret['$_SERVER'][$name]);
+                $ret['$_SERVER'][$name] = static::cleanRequestUrl((string)$ret['$_SERVER'][$name]);
             }
         }
-        if (!empty($ret['$_SERVER']['QUERY_STRING'])) {
-            $ret['$_SERVER']['QUERY_STRING'] = SecretsCleaner::cleanQuery((string)$ret['$_SERVER']['QUERY_STRING']);
-        }
         return $ret;
+    }
+
+    /**
+     * Address without secrets, also without those that the route of the current request has in its path: /reset-password/{token}.
+     */
+    public static function cleanRequestUrl(string $url): string
+    {
+        $route = Request::route();
+        $parameters = $route instanceof Route && $route->hasParameters() ? $route->originalParameters() : [];
+        foreach ($parameters as $name => $value) {
+            if (is_string($value) && $value !== '' && SecretsCleaner::isSecretName((string)$name)) {
+                $url = str_replace([$value, rawurlencode($value)], SecretsCleaner::HIDDEN, $url);
+            }
+        }
+        return SecretsCleaner::cleanText($url);
     }
 
     public static function getUserInfo(Authenticatable $user): array
@@ -83,7 +96,7 @@ class Utils
      */
     public static function cleanPasswordsInUrlQuery(string $queryString): string
     {
-        return SecretsCleaner::cleanQuery($queryString);
+        return SecretsCleaner::cleanText($queryString);
     }
 
     /**

@@ -80,7 +80,7 @@ HTML;
         try {
             $request = request();
             $url = !empty($_SERVER['REQUEST_URI']) ? $this->getRequestUrl($request) : 'Probably console command';
-            $title = $this->escapeHtml("({$request->getRealMethod()} -> {$request->getMethod()}) $url");
+            $title = $this->escapeHtml("({$request->getRealMethod()} -> {$request->getMethod()}) " . Utils::cleanRequestUrl($url));
             $content = <<<HTML
             <div class="request-info">
                 <hr>
@@ -161,7 +161,7 @@ HTML;
             foreach ($this->exception->toArray() as $e) {
                 $content .= sprintf(
                     '<h2>%s</h2><h3>Type: %s</h3>',
-                    nl2br($this->escapeHtml($e['message'])),
+                    nl2br($this->escapeHtml(SecretsCleaner::cleanTrace($e['message']))),
                     $this->formatClass($e['class'])
                 );
                 $content .= '<div style="margin-bottom: 50px;"><ol>' . "\n";

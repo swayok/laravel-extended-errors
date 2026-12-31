@@ -176,19 +176,26 @@ by HTML Renderer. This provides better understanding of what happened.
 Reports never show secrets of the request and of the log context. These are replaced with `******`:
 - values of all cookies (their names stay);
 - values of fields named like a password, secret, token, key, sign-in code, credential or signature 
-(at any depth, letter case does not matter);
-- URL parameters with the same names in `REQUEST_URI`, `QUERY_STRING`, `HTTP_REFERER` and in other data that is a URL.
+(at any depth, letter case does not matter). Any field named `...code` is hidden except known harmless ones 
+like `country_code` or `status_code`;
+- URL parameters with the same names, also when URL, query string or JSON is a part of a text;
+- passwords in URLs (`https://user:password@host`);
+- parameters with the same names in the path of the current route (`/reset-password/{token}`).
 
 Trace shows only types of arguments passed to functions. 
 Data is displayed as text: HTML tags in it are escaped.
 
-If the data cannot be read then a report is rendered without it and says so.
+If a value cannot be read, or there is too much data (1 MB of text), then a report has a note instead of it.
 
-**Warning**: messages of exceptions are displayed as is. For example `QueryException` contains 
-SQL query with values.
+**Warning**, these are not hidden:
+- messages of logs and exceptions. For example `QueryException` contains SQL query with values;
+- secrets in the path of a URL that is not the current route (for example in the referer);
+- contents of e-mails (`email_message` in the log context).
 
 `\LaravelExtendedErrors\Utils::getMoreInformationAboutRequest()` hides secrets too. 
 To hide them in your own data use `\LaravelExtendedErrors\Utils\SecretsCleaner::cleanArray($data)`.
+
+Changed in 7.2: `Utils::cleanPasswordsInArray()` and `Utils::cleanPasswordsInUrlQuery()` hide all secrets at any depth, not only passwords.
 
 #### Whoops exception page replacement
 To replace HTML exception pages rendered by built-in Laravel's Whoops handler with 

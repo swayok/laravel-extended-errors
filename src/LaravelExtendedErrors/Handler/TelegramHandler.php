@@ -7,6 +7,7 @@ namespace LaravelExtendedErrors\Handler;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use LaravelExtendedErrors\Jobs\SendTelegramLogMessage;
+use LaravelExtendedErrors\Utils\SecretsCleaner;
 use LaravelExtendedErrors\Utils\TelegramBotApi;
 use LaravelExtendedErrors\Utils\TelegramBotApiException;
 use Monolog\Handler\AbstractProcessingHandler;
@@ -121,7 +122,7 @@ class TelegramHandler extends AbstractProcessingHandler
             $fileContents = (string) $this->getFormatter()->format($record);
             $fileName = strtolower($record->level->name) . '_message_' . date('Y-m-d_H-i-s') . '.html';
             $messagePrefix = "*{$record->level->name}* @ " . gethostname();
-            $caption = $this->modifyMessage(substr($messagePrefix . ': ' . $record['message'], 0, 200));
+            $caption = $this->modifyMessage(substr($messagePrefix . ': ' . SecretsCleaner::cleanTrace($record['message']), 0, 200));
             $fallbackCaption = $this->modifyMessage($messagePrefix);
             $fallbackMessage = $this->modifyMessage(
                 $messagePrefix . ': There was an error sending exception report. Review file log.'
@@ -150,7 +151,7 @@ class TelegramHandler extends AbstractProcessingHandler
             $this->botApi->sendDocument($this->chatId, $fileContents, $fileName, $caption);
         } catch (TelegramBotApiException $exception) {
             static::$ignoreNextException = true;
-            Log::debug($exception->getMessage(), ['trace' => $exception->getTraceAsString()]);
+            Log::debug($exception->getMessage(), ['exception' => $exception]);
             static::$ignoreNextException = false;
             $this->sendFallback($exception, $fileContents, $fileName, $fallbackCaption, $fallbackMessage);
         }
@@ -169,7 +170,7 @@ class TelegramHandler extends AbstractProcessingHandler
                 $promise->wait();
             } catch (TelegramBotApiException $exception) {
                 static::$ignoreNextException = true;
-                Log::debug($exception->getMessage(), ['trace' => $exception->getTraceAsString()]);
+                Log::debug($exception->getMessage(), ['exception' => $exception]);
                 static::$ignoreNextException = false;
                 $this->sendFallback($exception, $fileContents, $fileName, $fallbackCaption, $fallbackMessage);
             } catch (\Throwable) {

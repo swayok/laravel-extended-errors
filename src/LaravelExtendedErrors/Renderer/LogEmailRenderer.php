@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LaravelExtendedErrors\Renderer;
 
 use Illuminate\Support\Arr;
+use LaravelExtendedErrors\Utils\SecretsCleaner;
 
 class LogEmailRenderer extends LogHtmlRenderer
 {
@@ -14,8 +15,8 @@ class LogEmailRenderer extends LogHtmlRenderer
         if (empty($context)) {
             return '';
         }
-        $subject = $this->escapeHtml((string)Arr::get($context, 'subject', ''));
-        $headers = htmlentities(Arr::get($context, 'headers', ''));
+        $subject = $this->escapeHtml($this->toText(Arr::get($context, 'subject', '')));
+        $headers = $this->escapeHtml($this->toText(Arr::get($context, 'headers', '')));
         $content = <<<HTML
             <div class="request-info">
                 <hr>
@@ -34,8 +35,14 @@ HTML;
     protected function showEmailHtml(): string
     {
         return '<iframe width="100%" height="400px" sandbox="" frameborder="0" srcdoc="'
-            . htmlentities(Arr::get($this->logRecord, 'context.email_message.body', ''))
+            . $this->escapeHtml($this->toText(Arr::get($this->logRecord, 'context.email_message.body', '')))
             . '"></iframe>';
     }
 
+    protected function toText(mixed $value): string
+    {
+        return is_string($value)
+            ? $value
+            : (string)json_encode(SecretsCleaner::cleanArray([$value])[0], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
 }

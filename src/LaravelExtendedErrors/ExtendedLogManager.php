@@ -123,4 +123,89 @@ class ExtendedLogManager extends LogManager
         parent::emergency($message, $context);
     }
 
+    /**
+     * Exceptional occurrences that are not errors.
+     *
+     * @param string|\Throwable $message
+     * @param array $context
+     *
+     * @return void
+     */
+    public function warning($message, array $context = []): void
+    {
+        if ($message instanceof \Throwable) {
+            $context[static::CONTEXT_EXCEPTION_KEY] = $message;
+            $message = $message->getMessage();
+        }
+        parent::warning($message, $context);
+    }
+
+    /**
+     * Normal but significant events.
+     *
+     * @param string|\Throwable $message
+     * @param array $context
+     *
+     * @return void
+     */
+    public function notice($message, array $context = []): void
+    {
+        if ($message instanceof \Throwable) {
+            $context[static::CONTEXT_EXCEPTION_KEY] = $message;
+            $message = $message->getMessage();
+        }
+        parent::notice($message, $context);
+    }
+
+    /**
+     * Interesting events.
+     *
+     * @param string|\Throwable $message
+     * @param array $context
+     *
+     * @return void
+     */
+    public function info($message, array $context = []): void
+    {
+        if ($message instanceof \Throwable) {
+            $context[static::CONTEXT_EXCEPTION_KEY] = $message;
+            $message = $message->getMessage();
+        }
+        parent::info($message, $context);
+    }
+
+    /**
+     * Detailed debug information.
+     *
+     * @param string|\Throwable $message
+     * @param array $context
+     *
+     * @return void
+     */
+    public function debug($message, array $context = []): void
+    {
+        if ($message instanceof \Throwable) {
+            $context[static::CONTEXT_EXCEPTION_KEY] = $message;
+            $message = $message->getMessage();
+        }
+        parent::debug($message, $context);
+    }
+
+    /**
+     * Logs with an arbitrary level.
+     *
+     * @param mixed $level
+     * @param string|\Throwable $message
+     * @param array $context
+     *
+     * @return void
+     */
+    public function log($level, $message, array $context = []): void
+    {
+        if ($message instanceof \Throwable) {
+            $context[static::CONTEXT_EXCEPTION_KEY] = $message;
+            $message = $message->getMessage();
+        }
+        parent::log($level, $message, $context);
+    }
 }

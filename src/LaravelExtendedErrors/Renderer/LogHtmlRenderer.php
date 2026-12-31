@@ -49,7 +49,7 @@ class LogHtmlRenderer
     <head>
         <meta charset="{$this->charset}" />
         <meta name="robots" content="noindex,nofollow" />
-        <title>{$this->escapeHtml($this->getPageTitle())}</title>
+        <title>{$this->escapeHtml(SecretsCleaner::cleanTrace($this->getPageTitle()))}</title>
         {$this->getStylesheet()}
     </head>
     <body style="padding: 20px 30px 20px 30px; margin: 0; background-color: {$this->colors['page_bg']};">
@@ -78,7 +78,7 @@ HTML;
                 {$this->getLogLevelTitle()}
                 <span style="font-size: 13px; color: {$this->colors['muted']}">{$date}</span>
             </h1>
-            <h2>{$this->escapeHtml($this->getMessage())}</h2>
+            <h2>{$this->escapeHtml(SecretsCleaner::cleanTrace($this->getMessage()))}</h2>
             <h3>Channel: {$this->escapeHtml($this->getChannel())}</h3>
             {$this->renderContext()}
         </div>
@@ -107,11 +107,7 @@ HTML;
 
     protected function renderContext(): string
     {
-        try {
-            $context = SecretsCleaner::cleanArray($this->getContextForRenderer());
-        } catch (\Throwable $exception) {
-            return $this->renderMissingData('The context of the message is missing', $exception);
-        }
+        $context = SecretsCleaner::cleanArray($this->getContextForRenderer());
         if (empty($context)) {
             return '';
         }
