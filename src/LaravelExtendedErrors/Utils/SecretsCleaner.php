@@ -8,6 +8,7 @@ use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Http\Client\Response as ClientResponse;
 use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\StreamInterface;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\HeaderBag;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -20,6 +21,12 @@ class SecretsCleaner
 {
     /** Shown instead of a secret. */
     public const HIDDEN = '******';
+
+    /** Shown instead of a text that cannot be searched for secrets. */
+    protected const UNREADABLE = '(this text could not be read)';
+
+    /** Longer names of fields are not shown. */
+    protected const MAX_NAME_LENGTH = 1000;
 
     /** Data nested deeper than this is not read; PHP has the same limit for forms. */
     protected const MAX_DEPTH = 64;
@@ -43,11 +50,11 @@ class SecretsCleaner
         . '|(^|_)(otp|totp|pin|jwt)$|^(key|sig|bearer)$~i';
 
     /** Any code may sign in or confirm something: code, access_code, two_factor_recovery_codes... */
-    protected const CODE_NAMES = '~(^|_)codes?$~i';
+    protected const CODE_NAMES = '~(^|_|auth|otp|sms|pin|login|verification|confirmation|recovery|backup|security|access)codes?$~i';
 
     /** ...except these. */
     protected const PUBLIC_CODE_NAMES = '~(^|_)(country|region|state|city|area|dial|postal|post|zip|lang|language|locale|currency'
-        . '|status|error|exit|response|http|result|reason|sql|exception|product|item|category|type|color|bar|qr|source)_codes?$~i';
+        . '|status|error|exit|response|http|result|reason|sql|exception|product|item|category|type|color|bar|source)_codes?$~i';
 
     protected static int $valuesLeft = self::MAX_VALUES;
 
@@ -64,10 +71,13 @@ class SecretsCleaner
         $clean = [];
         foreach ($data as $name => $value) {
             try {
-                $clean[$name] = static::cleanLevel([$name => $value], 0)[$name];
+                // The name may change too.
+                foreach (static::cleanLevel([$name => $value], 0) as $cleanName => $cleanValue) {
+                    $clean[$cleanName] = $cleanValue;
+                }
             } catch (\Throwable $exception) {
                 // The message of the error may quote the data.
-                $clean[$name] = 'The data is missing, it could not be read: ' . get_class($exception);
+                $clean[static::cleanName($name)] = 'The data is missing, it could not be read: ' . get_class($exception);
             }
         }
         return $clean;
@@ -104,11 +114,17 @@ class SecretsCleaner
      */
     public static function cleanTrace(string $text): string
     {
-        return static::replace(
-            '~^(#\d+ .*?(?:\(\d+\)|\[internal function\]): [^(\n]+)\(.+\)\r?$~m',
+        $clean = preg_replace_callback(
+            '~^(#\d+ .*?(?:\(\d+\)|\[internal function\]): [^(\n]+)\((?!\)\r?$)[^\n]*$~m',
             static fn (array $match): string => $match[1] . '(...)',
             $text
         );
+        if ($clean !== null) {
+            return $clean;
+        }
+        // What stands before the trace stays.
+        $start = strpos("\n" . $text, "\n#");
+        return substr($text, 0, (int)$start) . static::UNREADABLE;
     }
 
     /**
@@ -117,7 +133,8 @@ class SecretsCleaner
     public static function isSecretName(string $name): bool
     {
         foreach (explode('[', str_replace(']', '', $name)) as $part) {
-            $snake = (string)preg_replace('~(?<=[a-z\d])(?=[A-Z])~', '_', trim($part));
+            // accessCode, OTPCode
+            $snake = (string)preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])~', '_', trim($part));
             $snake = str_replace(['-', ' ', '.'], '_', $snake);
             if (
                 preg_match(static::SECRET_NAMES, $snake) === 1
@@ -138,11 +155,7 @@ class SecretsCleaner
             return static::HIDDEN;
         }
         if ($depth === 0) {
-            // A text that is too long does not cost the next ones.
-            if (strlen($text) > static::$textLeft) {
-                throw new \LengthException('There is too much text.');
-            }
-            static::$textLeft -= strlen($text);
+            static::spendText($text);
         }
         if (in_array(ltrim($text)[0] ?? '', ['{', '['], true)) {
             $data = json_decode($text, true);
@@ -157,15 +170,16 @@ class SecretsCleaner
             }
         }
         $text = static::cleanTrace($text);
-        // https://user:password@host
+        // https://user:password@host, https://token@host
         $text = static::replace(
-            '~(?<=://)([^\s/?#:@]*):[^\s/?#]+@~',
-            static fn (array $match): string => $match[1] . ':' . static::HIDDEN . '@',
+            '~(?<=://)([^\s/?#:@"\'<>]*:)?[^\s/?#"\'<>]+@~',
+            static fn (array $match): string => ($match[1] ?? '') . static::HIDDEN . '@',
             $text
         );
+        $text = static::cutSecretList($text);
         // A part of JSON: "password":"..."
         $text = static::replace(
-            '~"([^"\\\\]{1,100})"(\s*:\s*)("(?:[^"\\\\]|\\\\.)*+"?|[^\s,}\]"]+)~s',
+            '~"([^"\\\\]{1,100})"(\s*:\s*)("(?:[^"\\\\]|\\\\.)*+"?|[^\s,{}\[\]"]+)~s',
             static fn (array $match): string => $match[3] !== '""' && static::isSecretName($match[1])
                 ? "\"$match[1]\"$match[2]\"" . static::HIDDEN . '"'
                 : $match[0],
@@ -199,7 +213,54 @@ class SecretsCleaner
      */
     protected static function replace(string $pattern, \Closure $callback, string $text): string
     {
-        return preg_replace_callback($pattern, $callback, $text) ?? static::HIDDEN;
+        return preg_replace_callback($pattern, $callback, $text) ?? static::UNREADABLE;
+    }
+
+    /**
+     * A part of JSON with a list or an object of secrets, "recovery_codes":["...", without everything from there on: its end is not known.
+     */
+    protected static function cutSecretList(string $text): string
+    {
+        $offset = 0;
+        while (preg_match('~"([^"\\\\]{1,100})"\s*:\s*(?=[\[{])~', $text, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            [$found, $position] = $match[0];
+            $offset = $position + strlen($found);
+            if (static::isSecretName($match[1][0])) {
+                return substr($text, 0, $offset) . static::HIDDEN;
+            }
+        }
+        return $text;
+    }
+
+    /**
+     * Name of a field without secrets: JSON that was sent as a form is a name for PHP.
+     */
+    protected static function cleanName(int|string $name): int|string
+    {
+        if (is_int($name)) {
+            return $name;
+        }
+        // First of all: a regular expression needs several times the memory of the text.
+        if (strlen($name) > static::MAX_NAME_LENGTH) {
+            return static::HIDDEN;
+        }
+        if (preg_match('~^[\w.\-\[\]\\\\ ]{0,200}$~D', $name) === 1) {
+            return $name;
+        }
+        try {
+            return static::cleanTextLevel($name, 1);
+        } catch (\Throwable) {
+            return static::HIDDEN;
+        }
+    }
+
+    protected static function spendText(string $text): void
+    {
+        // A text that is too long does not cost the next ones.
+        if (strlen($text) > static::$textLeft) {
+            throw new \LengthException('There is too much text.');
+        }
+        static::$textLeft -= strlen($text);
     }
 
     protected static function cleanLevel(array $data, int $depth): array
@@ -212,8 +273,11 @@ class SecretsCleaner
             if (--static::$valuesLeft < 0) {
                 throw new \LengthException('There is too much data.');
             }
-            $isSecret = is_string($name) && !static::isEmpty($value) && static::isSecretName($name);
-            $clean[$name] = $isSecret ? static::HIDDEN : static::cleanValue($value, $depth);
+            static::spendText((string)$name);
+            $cleanName = static::cleanName($name);
+            // When the name has secrets in it, the value may be the rest of one.
+            $isSecret = !static::isEmpty($value) && ($cleanName !== $name || (is_string($name) && static::isSecretName($name)));
+            $clean[$cleanName] = $isSecret ? static::HIDDEN : static::cleanValue($value, $depth);
         }
         return $clean;
     }
@@ -248,6 +312,7 @@ class SecretsCleaner
             $value instanceof \stdClass => (array)$value,
             $value instanceof \DateTimeInterface => $value->format(\DateTimeInterface::RFC3339_EXTENDED),
             $value instanceof HeaderBag => $value->all(),
+            $value instanceof Cookie => $value->getName() . '=' . static::HIDDEN,
             // As text the next ones have headers with cookies in them.
             $value instanceof ClientResponse => ['status' => $value->status(), 'body' => $value->body()],
             $value instanceof SymfonyResponse => get_class($value) . ' ' . $value->getStatusCode(),

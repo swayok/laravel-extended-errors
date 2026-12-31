@@ -179,7 +179,7 @@ Reports never show secrets of the request and of the log context. These are repl
 (at any depth, letter case does not matter). Any field named `...code` is hidden except known harmless ones 
 like `country_code` or `status_code`;
 - URL parameters with the same names, also when URL, query string or JSON is a part of a text;
-- passwords in URLs (`https://user:password@host`);
+- passwords and tokens in URLs (`https://user:password@host`);
 - parameters with the same names in the path of the current route (`/reset-password/{token}`).
 
 Trace shows only types of arguments passed to functions. 
@@ -190,6 +190,7 @@ If a value cannot be read, or there is too much data (1 MB of text), then a repo
 **Warning**, these are not hidden:
 - messages of logs and exceptions. For example `QueryException` contains SQL query with values;
 - secrets in the path of a URL that is not the current route (for example in the referer);
+- secrets in a text of the log context that are neither JSON nor `name=value`, for example `Authorization: Bearer ...`;
 - contents of e-mails (`email_message` in the log context).
 
 `\LaravelExtendedErrors\Utils::getMoreInformationAboutRequest()` hides secrets too. 

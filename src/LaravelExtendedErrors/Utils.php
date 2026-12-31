@@ -48,6 +48,10 @@ class Utils
             // json-encoded or PUT/DELETE
             $ret['$_POST'] = SecretsCleaner::cleanArray(Request::input());
         }
+        if (preg_match('~^\s*[\[{]~', (string)array_key_first($_POST)) === 1) {
+            // PHP has cut the JSON into names and values, so parts of secrets can be anywhere.
+            $ret['$_POST'] = ['The data is not shown: it is JSON, sent as a form'];
+        }
         if (!empty($_SERVER['REQUEST_METHOD'])) {
             // In a web request PHP puts the query string here.
             unset($ret['$_SERVER']['argv'], $ret['$_SERVER']['argc']);
@@ -67,10 +71,18 @@ class Utils
     {
         $route = Request::route();
         $parameters = $route instanceof Route && $route->hasParameters() ? $route->originalParameters() : [];
-        foreach ($parameters as $name => $value) {
-            if (is_string($value) && $value !== '' && SecretsCleaner::isSecretName((string)$name)) {
-                $url = str_replace([$value, rawurlencode($value)], SecretsCleaner::HIDDEN, $url);
-            }
+        $secrets = array_filter(
+            $parameters,
+            static fn (mixed $value, int|string $name): bool => is_string($value) && $value !== '' && SecretsCleaner::isSecretName((string)$name),
+            ARRAY_FILTER_USE_BOTH
+        );
+        if ($secrets) {
+            $length = strcspn($url, '?#');
+            $segments = array_map(
+                static fn (string $segment): string => in_array(rawurldecode($segment), $secrets, true) ? SecretsCleaner::HIDDEN : $segment,
+                explode('/', substr($url, 0, $length))
+            );
+            $url = implode('/', $segments) . substr($url, $length);
         }
         return SecretsCleaner::cleanText($url);
     }
